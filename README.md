@@ -2,6 +2,9 @@
 
 Colección de herramientas y utilidades de ciberseguridad en Python orientadas a reconocimiento defensivo, análisis de logs y triaje automatizado para operaciones Blue Team.
 
+Uso responsable
+Este repositorio está desarrollado con fines educativos y defensivos (Blue Team). Utilizalo únicamente en entornos propios, laboratorios controlados o sistemas donde cuentes con autorización explícita.
+
 Historial y herramientas incluidas:
 
 ### 27 de marzo de 2026 — Herramientas base
