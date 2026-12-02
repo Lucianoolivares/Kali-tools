@@ -4,8 +4,8 @@ import hashlib
 
 from typing import Any
 
+from ia_integrada.ollama import ClienteOllama, ErrorOllama
 from ia_integrada.esquemas import AlertaTriaje
-
 
 REGLAS_HALLAZGOS: list[dict[str, Any]] = [
     {
@@ -62,9 +62,10 @@ def _generar_id_alerta(texto: str) -> str:
 
 def evaluar_hallazgo(
     hallazgo: str,
-    *,
     alerta_id: str | None = None,
     confianza_override: float | None = None,
+    usar_ia: bool = True,
+    cliente_ia: ClienteOllama | None = None,
 ) -> AlertaTriaje:
     """Evalúa un log o hallazgo defensivo y devuelve un esquema AlertaTriaje validado."""
     contenido = hallazgo.strip()
@@ -92,6 +93,18 @@ def evaluar_hallazgo(
             )
 
     confianza_ambigua = confianza_override if confianza_override is not None else 0.45
+
+    if usar_ia:
+        try:
+            return _evaluar_con_ollama(
+                contenido=contenido,
+                identificador=identificador,
+                confianza_base=confianza_ambigua,
+                cliente_ia=cliente_ia or ClienteOllama(),
+            )
+        except ErrorOllama:
+            pass
+
     return AlertaTriaje(
         alerta_id=identificador,
         tipo_ataque="Evento anómalo sin clasificar",
@@ -109,3 +122,38 @@ def evaluar_hallazgo(
 def evaluar_lote(hallazgos: list[str]) -> list[AlertaTriaje]:
     """Evalúa una lista de logs o hallazgos y devuelve sus esquemas validados."""
     return [evaluar_hallazgo(item) for item in hallazgos]
+
+
+def _evaluar_con_ollama(
+    contenido: str,
+    identificador: str,
+    confianza_base: float,
+    cliente_ia: ClienteOllama,
+) -> AlertaTriaje:
+    esquema_json = AlertaTriaje.model_json_schema()
+    prompt_sistema = (
+        "Sos un analista defensivo Blue Team de triaje de logs. "
+        "Respondé ÚNICAMENTE con un JSON válido que cumpla este esquema:\n"
+        f"{esquema_json}\n"
+        f"Usá exactamente alerta_id='{identificador}' y resumen='{contenido[:240]}'."
+    )
+    prompt_usuario = f"Hallazgo / log a clasificar:\n{contenido}"
+
+    alerta = cliente_ia.clasificar_estructurado(
+        prompt_sistema=prompt_sistema,
+        prompt_usuario=prompt_usuario,
+        esquema=AlertaTriaje,
+    )
+
+    alerta.alerta_id = identificador
+    if not alerta.resumen:
+        alerta.resumen = contenido[:240]
+
+    severidad_norm = str(getattr(alerta, "severidad", "")).lower()
+    confianza_val = float(getattr(alerta, "confianza", confianza_base))
+
+    if confianza_val < 0.75 or severidad_norm in {"alta", "critica", "crítica", "high", "critical"}:
+        if hasattr(alerta, "requiere_revision_humana"):
+            alerta.requiere_revision_humana = True
+
+    return alerta
