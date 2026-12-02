@@ -1,6 +1,7 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import hashlib
+
 from typing import Any
 
 from ia_integrada.esquemas import AlertaTriaje
